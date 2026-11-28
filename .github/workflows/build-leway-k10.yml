@@ -3,10 +3,30 @@ name: Build LeWay UNIHIKER K10 Firmware
 on:
   workflow_dispatch:
     inputs:
+      display_layout:
+        description: 'Layout da tela: landscape_eyes (Horizontal Olhos Grandes Vivos) ou portrait (Vertical LeWay OS)'
+        required: false
+        type: choice
+        default: 'landscape_eyes'
+        options:
+          - landscape_eyes
+          - portrait
       ota_url:
         description: 'URL OTA pública do seu servidor LeWay (opcional)'
         required: false
         default: ''
+      wake_word_display:
+        description: 'Nome da palavra de ativação (ex: Oi Aya)'
+        required: false
+        default: 'Oi Aya'
+      wake_word_pinyin:
+        description: 'Fonética MultiNet separada por espaço (ex: ou yi a ya)'
+        required: false
+        default: 'ou yi a ya'
+      wake_word_threshold:
+        description: 'Sensibilidade do despertar 1-99 (menor = mais sensível; padrão 22)'
+        required: false
+        default: '22'
 
 jobs:
   build-leway-k10:
@@ -17,13 +37,72 @@ jobs:
       - name: Checkout fork xiaozhi-esp32
         uses: actions/checkout@v4
 
-      - name: Build firmware dfrobot/df-k10 com tela LeWay
+      - name: Build firmware dfrobot/df-k10 com tela LeWay + Wake Word Oi Aya
         shell: bash
+        env:
+          LEWAY_LAYOUT: ${{ github.event.inputs.display_layout }}
+          LEWAY_OTA_URL: ${{ github.event.inputs.ota_url }}
+          LEWAY_WAKE_DISPLAY: ${{ github.event.inputs.wake_word_display }}
+          LEWAY_WAKE_PINYIN: ${{ github.event.inputs.wake_word_pinyin }}
+          LEWAY_WAKE_THRESHOLD: ${{ github.event.inputs.wake_word_threshold }}
         run: |
-          if [ -n "${{ github.event.inputs.ota_url }}" ]; then
-            echo "CONFIG_OTA_URL=\"${{ github.event.inputs.ota_url }}\"" >> main/boards/dfrobot/df-k10/sdkconfig.defaults || true
-          fi
-          python scripts/release.py dfrobot/df-k10
+          source "$IDF_PATH/export.sh"
+          python -c '
+          import json, os
+
+          layout = os.environ.get("LEWAY_LAYOUT", "portrait").strip()
+          header_path = "main/boards/dfrobot/df-k10/leway_k10_display.h"
+          if os.path.exists(header_path):
+              txt = open(header_path, "r", encoding="utf-8").read()
+              flag = "1" if layout == "landscape_eyes" else "0"
+              txt = txt.replace("#define LEWAY_LANDSCAPE_EYES 0", f"#define LEWAY_LANDSCAPE_EYES {flag}")
+              txt = txt.replace("#define LEWAY_LANDSCAPE_EYES 1", f"#define LEWAY_LANDSCAPE_EYES {flag}")
+              open(header_path, "w", encoding="utf-8").write(txt)
+              print(f"[LeWay K10] Layout da tela: {layout} (LEWAY_LANDSCAPE_EYES={flag})")
+
+          p = "main/boards/dfrobot/df-k10/config.json"
+          cfg = json.load(open(p, "r", encoding="utf-8"))
+
+          ota_url = os.environ.get("LEWAY_OTA_URL", "").strip()
+          wake_display = os.environ.get("LEWAY_WAKE_DISPLAY", "Oi Aya").strip() or "Oi Aya"
+          wake_pinyin = os.environ.get("LEWAY_WAKE_PINYIN", "ou yi a ya").strip() or "ou yi a ya"
+          raw_thresh = os.environ.get("LEWAY_WAKE_THRESHOLD", "22").strip()
+          try:
+              wake_thresh = max(1, min(99, int(raw_thresh)))
+          except ValueError:
+              wake_thresh = 22
+
+          drop_prefixes = (
+              "CONFIG_USE_AFE_WAKE_WORD",
+              "# CONFIG_USE_AFE_WAKE_WORD",
+              "CONFIG_USE_ESP_WAKE_WORD",
+              "# CONFIG_USE_ESP_WAKE_WORD",
+              "CONFIG_USE_CUSTOM_WAKE_WORD",
+              "CONFIG_CUSTOM_WAKE_WORD",
+          )
+
+          for b in cfg.get("builds", []):
+              append = [
+                  line for line in b.get("sdkconfig_append", [])
+                  if not any(line.startswith(pref) for pref in drop_prefixes)
+              ]
+              append.extend([
+                  "# CONFIG_USE_AFE_WAKE_WORD is not set",
+                  "# CONFIG_USE_ESP_WAKE_WORD is not set",
+                  "CONFIG_USE_CUSTOM_WAKE_WORD=y",
+                  f"CONFIG_CUSTOM_WAKE_WORD=\"{wake_pinyin}\"",
+                  f"CONFIG_CUSTOM_WAKE_WORD_DISPLAY=\"{wake_display}\"",
+                  f"CONFIG_CUSTOM_WAKE_WORD_THRESHOLD={wake_thresh}",
+              ])
+              if ota_url:
+                  append = [line for line in append if not line.startswith("CONFIG_OTA_URL=")]
+                  append.append(f"CONFIG_OTA_URL=\"{ota_url}\"")
+              b["sdkconfig_append"] = append
+
+          json.dump(cfg, open(p, "w", encoding="utf-8"), indent=4)
+          print(f"[LeWay K10] Wake Word configurada: {wake_display} ({wake_pinyin}, threshold={wake_thresh})")
+          '
+          python scripts/build.py dfrobot/df-k10 --name df-k10
 
       - name: Publicar merged-binary.bin pronto para gravar via USB
         uses: actions/upload-artifact@v4
@@ -32,4 +111,4 @@ jobs:
           path: |
             build/merged-binary.bin
             releases/*.zip
-          if-no-files-found: warn
+          if-no-files-found: error
