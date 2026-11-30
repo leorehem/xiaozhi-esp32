@@ -4,29 +4,30 @@ on:
   workflow_dispatch:
     inputs:
       display_layout:
-        description: 'Layout da tela: portrait (Vertical LeWay OS com status/nome) ou landscape_eyes (Horizontal Só Olhos)'
+        description: 'Layout da tela: portrait (Vertical Clean: Aura + 1 palavra viva) ou landscape_eyes (Horizontal Só Olhos)'
         required: false
         type: choice
         default: 'portrait'
         options:
           - portrait
           - landscape_eyes
+      wake_mode:
+        description: 'Despertar por voz: hey_leway (Hey LeWay), wakenet_sophia (Hi, Sophia neural) ou wakenet_hiesp (Hi, ESP neural)'
+        required: false
+        type: choice
+        default: 'hey_leway'
+        options:
+          - hey_leway
+          - wakenet_sophia
+          - wakenet_hiesp
       ota_url:
         description: 'URL OTA pública do seu servidor LeWay (opcional)'
         required: false
         default: ''
-      wake_word_display:
-        description: 'Nome da palavra de ativação (ex: Oi Aya)'
-        required: false
-        default: 'Oi Aya'
-      wake_word_pinyin:
-        description: 'Fonética MultiNet separada por espaço (ex: ou yi a ya)'
-        required: false
-        default: 'ou yi a ya'
       wake_word_threshold:
-        description: 'Sensibilidade do despertar 1-99 (menor = mais sensível; padrão 22)'
+        description: 'Sensibilidade (1-99; menor = mais sensível; padrão 16)'
         required: false
-        default: '22'
+        default: '16'
 
 jobs:
   build-leway-k10:
@@ -37,13 +38,12 @@ jobs:
       - name: Checkout fork xiaozhi-esp32
         uses: actions/checkout@v7
 
-      - name: Build firmware dfrobot/df-k10 com tela LeWay + Wake Word Oi Aya
+      - name: Build firmware dfrobot/df-k10 LeWay Clean + Wake Word coerente
         shell: bash
         env:
           LEWAY_LAYOUT: ${{ github.event.inputs.display_layout }}
+          LEWAY_WAKE_MODE: ${{ github.event.inputs.wake_mode }}
           LEWAY_OTA_URL: ${{ github.event.inputs.ota_url }}
-          LEWAY_WAKE_DISPLAY: ${{ github.event.inputs.wake_word_display }}
-          LEWAY_WAKE_PINYIN: ${{ github.event.inputs.wake_word_pinyin }}
           LEWAY_WAKE_THRESHOLD: ${{ github.event.inputs.wake_word_threshold }}
         run: |
           set -euo pipefail
@@ -68,28 +68,50 @@ jobs:
           cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
           board_append = list(cfg.get("builds", [{}])[0].get("sdkconfig_append", []))
 
+          wake_mode = os.environ.get("LEWAY_WAKE_MODE", "hey_leway").strip() or "hey_leway"
           ota_url = os.environ.get("LEWAY_OTA_URL", "").strip()
-          wake_display = os.environ.get("LEWAY_WAKE_DISPLAY", "Oi Aya").strip() or "Oi Aya"
-          wake_pinyin = os.environ.get("LEWAY_WAKE_PINYIN", "ou yi a ya").strip() or "ou yi a ya"
-          raw_thresh = os.environ.get("LEWAY_WAKE_THRESHOLD", "22").strip()
+          raw_thresh = os.environ.get("LEWAY_WAKE_THRESHOLD", "16").strip()
           try:
               wake_thresh = max(1, min(99, int(raw_thresh)))
           except ValueError:
-              wake_thresh = 22
+              wake_thresh = 16
 
           lines = [
               "CONFIG_BOARD_TYPE_DF_K10=y",
               *board_append,
               "CONFIG_LANGUAGE_PT_BR=y",
               "CONFIG_WAKE_WORD_DISABLED=n",
-              "CONFIG_USE_AFE_WAKE_WORD=n",
-              "CONFIG_USE_ESP_WAKE_WORD=n",
-              "CONFIG_USE_CUSTOM_WAKE_WORD=y",
-              "CONFIG_SR_MN_CN_MULTINET7_QUANT=y",
-              f'CONFIG_CUSTOM_WAKE_WORD="{wake_pinyin}"',
-              f'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="{wake_display}"',
-              f"CONFIG_CUSTOM_WAKE_WORD_THRESHOLD={wake_thresh}",
           ]
+
+          if wake_mode == "wakenet_sophia":
+              lines.extend([
+                  "CONFIG_USE_ESP_WAKE_WORD=n",
+                  "CONFIG_USE_AFE_WAKE_WORD=y",
+                  "CONFIG_USE_CUSTOM_WAKE_WORD=n",
+                  "CONFIG_SR_WN_WN9_SOPHIA_TTS=y",
+              ])
+              print("[LeWay K10] Wake Word: WakeNet9 Neural -> Hi, Sophia")
+          elif wake_mode == "wakenet_hiesp":
+              lines.extend([
+                  "CONFIG_USE_ESP_WAKE_WORD=n",
+                  "CONFIG_USE_AFE_WAKE_WORD=y",
+                  "CONFIG_USE_CUSTOM_WAKE_WORD=n",
+                  "CONFIG_SR_WN_WN9_HIESP=y",
+              ])
+              print("[LeWay K10] Wake Word: WakeNet9 Neural -> Hi, ESP")
+          else:
+              # MultiNet7 Inglês: "leeway" (pronúncia /li-uei/) corresponde direto a "LeWay"
+              lines.extend([
+                  "CONFIG_USE_ESP_WAKE_WORD=n",
+                  "CONFIG_USE_AFE_WAKE_WORD=n",
+                  "CONFIG_USE_CUSTOM_WAKE_WORD=y",
+                  "CONFIG_SR_MN_EN_MULTINET7_QUANT=y",
+                  'CONFIG_CUSTOM_WAKE_WORD="hey leeway"',
+                  'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Hey LeWay"',
+                  f"CONFIG_CUSTOM_WAKE_WORD_THRESHOLD={wake_thresh}",
+              ])
+              print(f"[LeWay K10] Wake Word: MultiNet7 EN -> Hey LeWay (threshold={wake_thresh})")
+
           if ota_url:
               lines.append(f'CONFIG_OTA_URL="{ota_url}"')
 
@@ -109,7 +131,6 @@ jobs:
               + "\n",
               encoding="utf-8",
           )
-          print(f"[LeWay K10] Wake Word: {wake_display} ({wake_pinyin}, threshold={wake_thresh})")
           print(f"[LeWay K10] OTA URL gravada: {'sim' if ota_url else 'padrao'}")
           PY
 
@@ -121,7 +142,7 @@ jobs:
             reconfigure
 
           echo "=== Verificando sdkconfig gerado ==="
-          grep -E "^CONFIG_(BOARD_TYPE_DF_K10|LANGUAGE_PT_BR|USE_CUSTOM_WAKE_WORD|CUSTOM_WAKE_WORD|SR_MN_CN_MULTINET|OTA_URL)=" sdkconfig || true
+          grep -E "^CONFIG_(BOARD_TYPE_DF_K10|LANGUAGE_PT_BR|USE_AFE_WAKE_WORD|USE_CUSTOM_WAKE_WORD|CUSTOM_WAKE_WORD|SR_WN_|SR_MN_EN_MULTINET|OTA_URL)=" sdkconfig || true
 
           idf.py build
           idf.py merge-bin
