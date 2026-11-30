@@ -3,6 +3,7 @@
 #include "leway_k10_display.h"
 #include "esp_lcd_ili9341.h"
 #include "led_control.h"
+#include "mcp_server.h"
 #include "application.h"
 #include "button.h"
 #include "config.h"
@@ -16,6 +17,11 @@
 #include <driver/i2c_master.h>
 #include <driver/spi_common.h>
 #include "esp_io_expander_tca95xx_16bit.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 
 #define TAG "DF-K10-LEWAY"
 
@@ -56,6 +62,224 @@ public:
     }
 };
 
+/**
+ * K10SensorReader — Leitura I2C segura (sem travamento e sem crash) dos sensores
+ * integrados na UNIHIKER K10:
+ *  - AHT20 (0x38): Temperatura (°C) e Umidade relativa (%)
+ *  - LTR-303ALS (0x29): Luminosidade ambiente (Lux + classificação)
+ *  - SC7A20H (0x19): Acelerômetro 3 eixos (orientação física da K10)
+ */
+class K10SensorReader {
+private:
+    static constexpr uint16_t kAddrAht20 = 0x38;
+    static constexpr uint16_t kAddrLtr303 = 0x29;
+    static constexpr uint16_t kAddrSc7a20 = 0x19;
+    static constexpr int kI2cTimeoutMs = 200;
+
+    i2c_master_bus_handle_t bus_;
+    i2c_master_dev_handle_t aht20_dev_ = nullptr;
+    i2c_master_dev_handle_t ltr303_dev_ = nullptr;
+    i2c_master_dev_handle_t sc7a20_dev_ = nullptr;
+    bool aht20_inited_ = false;
+    bool ltr303_inited_ = false;
+    bool sc7a20_inited_ = false;
+
+    bool EnsureDevice(uint16_t addr, i2c_master_dev_handle_t* handle) {
+        if (*handle != nullptr) return true;
+        if (bus_ == nullptr) return false;
+        i2c_device_config_t dev_cfg = {};
+        dev_cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
+        dev_cfg.device_address = addr;
+        dev_cfg.scl_speed_hz = 100000;
+        esp_err_t err = i2c_master_bus_add_device(bus_, &dev_cfg, handle);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "I2C add device 0x%02X falhou: %s", addr, esp_err_to_name(err));
+            *handle = nullptr;
+            return false;
+        }
+        return true;
+    }
+
+public:
+    explicit K10SensorReader(i2c_master_bus_handle_t bus) : bus_(bus) {}
+
+    bool ReadAht20(float& temp_c, float& humidity_pct) {
+        if (!EnsureDevice(kAddrAht20, &aht20_dev_)) return false;
+
+        if (!aht20_inited_) {
+            uint8_t status = 0;
+            if (i2c_master_receive(aht20_dev_, &status, 1, kI2cTimeoutMs) == ESP_OK) {
+                if ((status & 0x08) == 0) {
+                    const uint8_t init_cmd[3] = {0xBE, 0x08, 0x00};
+                    i2c_master_transmit(aht20_dev_, init_cmd, sizeof(init_cmd), kI2cTimeoutMs);
+                    vTaskDelay(pdMS_TO_TICKS(15));
+                }
+                aht20_inited_ = true;
+            }
+        }
+
+        const uint8_t trig_cmd[3] = {0xAC, 0x33, 0x00};
+        if (i2c_master_transmit(aht20_dev_, trig_cmd, sizeof(trig_cmd), kI2cTimeoutMs) != ESP_OK) {
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(85));
+
+        uint8_t data[6] = {0};
+        if (i2c_master_receive(aht20_dev_, data, sizeof(data), kI2cTimeoutMs) != ESP_OK) {
+            return false;
+        }
+        // Se ainda estiver ocupado (bit 7 = 1), aguarda mais 25ms uma vez
+        if (data[0] & 0x80) {
+            vTaskDelay(pdMS_TO_TICKS(25));
+            if (i2c_master_receive(aht20_dev_, data, sizeof(data), kI2cTimeoutMs) != ESP_OK) {
+                return false;
+            }
+        }
+
+        uint32_t raw_hum = (static_cast<uint32_t>(data[1]) << 12) |
+                           (static_cast<uint32_t>(data[2]) << 4) |
+                           (static_cast<uint32_t>(data[3]) >> 4);
+        uint32_t raw_temp = ((static_cast<uint32_t>(data[3] & 0x0F)) << 16) |
+                            (static_cast<uint32_t>(data[4]) << 8) |
+                            static_cast<uint32_t>(data[5]);
+
+        humidity_pct = (static_cast<float>(raw_hum) * 100.0f) / 1048576.0f;
+        temp_c = (static_cast<float>(raw_temp) * 200.0f) / 1048576.0f - 50.0f;
+
+        if (humidity_pct < 0.0f) humidity_pct = 0.0f;
+        if (humidity_pct > 100.0f) humidity_pct = 100.0f;
+        return (temp_c > -40.0f && temp_c < 85.0f);
+    }
+
+    bool ReadLtr303(int& lux_out, const char*& level_out) {
+        if (!EnsureDevice(kAddrLtr303, &ltr303_dev_)) return false;
+
+        if (!ltr303_inited_) {
+            // ALS_CONTR (0x80) = 0x01 -> Active mode, Gain 1x
+            const uint8_t cfg[2] = {0x80, 0x01};
+            if (i2c_master_transmit(ltr303_dev_, cfg, sizeof(cfg), kI2cTimeoutMs) != ESP_OK) {
+                return false;
+            }
+            // ALS_MEAS_RATE (0x85) = 0x03 -> 100ms integration, 500ms repeat
+            const uint8_t rate[2] = {0x85, 0x03};
+            i2c_master_transmit(ltr303_dev_, rate, sizeof(rate), kI2cTimeoutMs);
+            vTaskDelay(pdMS_TO_TICKS(120));
+            ltr303_inited_ = true;
+        }
+
+        const uint8_t reg_start = 0x88;
+        uint8_t buf[4] = {0};
+        if (i2c_master_transmit_receive(ltr303_dev_, &reg_start, 1, buf, sizeof(buf),
+                                        kI2cTimeoutMs) != ESP_OK) {
+            return false;
+        }
+
+        uint16_t ch1 = static_cast<uint16_t>(buf[0]) | (static_cast<uint16_t>(buf[1]) << 8);
+        uint16_t ch0 = static_cast<uint16_t>(buf[2]) | (static_cast<uint16_t>(buf[3]) << 8);
+        float sum = static_cast<float>(ch0) + static_cast<float>(ch1);
+        float lux = 0.0f;
+        if (sum > 0.0f) {
+            float ratio = static_cast<float>(ch1) / sum;
+            if (ratio < 0.45f) {
+                lux = 1.7743f * ch0 + 1.1059f * ch1;
+            } else if (ratio < 0.64f) {
+                lux = 4.2785f * ch0 - 1.9548f * ch1;
+            } else if (ratio < 0.85f) {
+                lux = 0.5926f * ch0 + 0.1185f * ch1;
+            } else {
+                lux = 0.0f;
+            }
+        }
+        if (lux < 0.0f) lux = 0.0f;
+        lux_out = static_cast<int>(lux + 0.5f);
+
+        if (lux_out < 12) {
+            level_out = "escuro";
+        } else if (lux_out < 85) {
+            level_out = "meia_luz";
+        } else if (lux_out < 400) {
+            level_out = "iluminado";
+        } else {
+            level_out = "muito_claro";
+        }
+        return true;
+    }
+
+    bool ReadSc7a20(const char*& orientation_out, int& ax_out, int& ay_out, int& az_out) {
+        if (!EnsureDevice(kAddrSc7a20, &sc7a20_dev_)) return false;
+
+        if (!sc7a20_inited_) {
+            // CTRL_REG1 (0x20) = 0x57 -> 100Hz, X/Y/Z ativos
+            const uint8_t cfg[2] = {0x20, 0x57};
+            if (i2c_master_transmit(sc7a20_dev_, cfg, sizeof(cfg), kI2cTimeoutMs) != ESP_OK) {
+                return false;
+            }
+            vTaskDelay(pdMS_TO_TICKS(15));
+            sc7a20_inited_ = true;
+        }
+
+        const uint8_t reg_auto = 0x28 | 0x80;  // OUT_X_L com auto-incremento
+        uint8_t raw[6] = {0};
+        if (i2c_master_transmit_receive(sc7a20_dev_, &reg_auto, 1, raw, sizeof(raw),
+                                        kI2cTimeoutMs) != ESP_OK) {
+            return false;
+        }
+
+        int16_t rx = static_cast<int16_t>((static_cast<uint16_t>(raw[1]) << 8) | raw[0]) >> 4;
+        int16_t ry = static_cast<int16_t>((static_cast<uint16_t>(raw[3]) << 8) | raw[2]) >> 4;
+        int16_t rz = static_cast<int16_t>((static_cast<uint16_t>(raw[5]) << 8) | raw[4]) >> 4;
+        ax_out = rx;
+        ay_out = ry;
+        az_out = rz;
+
+        int abx = std::abs(rx);
+        int aby = std::abs(ry);
+        int abz = std::abs(rz);
+
+        if (abz >= abx && abz >= aby) {
+            orientation_out = (rz >= 0) ? "deitada_tela_cima" : "deitada_tela_baixo";
+        } else if (aby >= abx) {
+            orientation_out = (ry >= 0) ? "de_cabeca_para_baixo" : "em_pe";
+        } else {
+            orientation_out = (rx >= 0) ? "de_lado_direito" : "de_lado_esquerdo";
+        }
+        return true;
+    }
+
+    std::string ReadAllJson() {
+        float temp_c = 0.0f;
+        float hum_pct = 0.0f;
+        int lux = 0;
+        const char* light_level = "desconhecido";
+        const char* orientation = "desconhecida";
+        int ax = 0, ay = 0, az = 0;
+
+        bool has_aht = ReadAht20(temp_c, hum_pct);
+        bool has_ltr = ReadLtr303(lux, light_level);
+        bool has_acc = ReadSc7a20(orientation, ax, ay, az);
+
+        char buf[320];
+        int pos = std::snprintf(buf, sizeof(buf), "{\"ok\":%s",
+                                (has_aht || has_ltr || has_acc) ? "true" : "false");
+        if (has_aht) {
+            pos += std::snprintf(buf + pos, sizeof(buf) - pos,
+                                 ",\"temperatura_c\":%.1f,\"umidade_pct\":%.1f", temp_c, hum_pct);
+        }
+        if (has_ltr) {
+            pos += std::snprintf(buf + pos, sizeof(buf) - pos,
+                                 ",\"luz_lux\":%d,\"luz_ambiente\":\"%s\"", lux, light_level);
+        }
+        if (has_acc) {
+            pos += std::snprintf(buf + pos, sizeof(buf) - pos,
+                                 ",\"orientacao\":\"%s\",\"ax\":%d,\"ay\":%d,\"az\":%d",
+                                 orientation, ax, ay, az);
+        }
+        std::snprintf(buf + pos, sizeof(buf) - pos, "}");
+        ESP_LOGI(TAG, "Sensores K10 lidos: %s", buf);
+        return std::string(buf);
+    }
+};
+
 class Df_K10Board : public WifiBoard {
 private:
     i2c_master_bus_handle_t i2c_bus_;
@@ -67,6 +291,7 @@ private:
     button_driver_t* btn_a_driver_ = nullptr;
     button_driver_t* btn_b_driver_ = nullptr;
     AbajurCircularStrip* led_strip_;
+    K10SensorReader* sensor_reader_ = nullptr;
 
     static Df_K10Board* instance_;
 
@@ -266,7 +491,7 @@ private:
         ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel, disp_mirror_x, disp_mirror_y));
         ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel, true));
 
-        // Tela 100% personalizada LeWay Presença (Vertical Clássico ou Horizontal Só Olhos)
+        // Tela 100% personalizada LeWay Presença (Vertical Clean ou Horizontal Só Olhos)
         display_ = new LewayK10Display(
             panel_io, panel, disp_w, disp_h, DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y,
             disp_mirror_x, disp_mirror_y, disp_swap_xy);
@@ -292,6 +517,20 @@ private:
                 }
             });
         }
+
+        // Sensores integrados da UNIHIKER K10 (AHT20 temperatura/umidade, LTR303 luz, SC7A20H orientação)
+        sensor_reader_ = new K10SensorReader(i2c_bus_);
+        auto& mcp_server = McpServer::GetInstance();
+        mcp_server.AddTool(
+            "self.k10.get_sensors",
+            "Read UNIHIKER K10 onboard sensors: room temperature (C), humidity (%), ambient light (lux) and board orientation.",
+            PropertyList(),
+            [this](const PropertyList&) -> ReturnValue {
+                if (sensor_reader_ == nullptr) {
+                    return std::string("{\"ok\":false}");
+                }
+                return sensor_reader_->ReadAllJson();
+            });
     }
 
 public:

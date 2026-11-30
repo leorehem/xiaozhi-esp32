@@ -1,10 +1,10 @@
 #ifndef LEWAY_K10_DISPLAY_H
 #define LEWAY_K10_DISPLAY_H
 
-// 1 = Horizontal Puro Só Olhos Vivos (320x240: zero barra/Wi-Fi/hora/texto, olhos grandes expressivos)
-// 0 = Vertical Clássico (240x320: LeWay OS + Nome + Aura + Legenda compacta)
+// 0 = Vertical Clean (240x320: LeWay OS + Nome + Aura viva + 1 palavra criativa embaixo, sem legenda)
+// 1 = Horizontal Puro Só Olhos Vivos (320x240: zero barra/texto, apenas olhos grandes expressivos)
 #ifndef LEWAY_LANDSCAPE_EYES
-#define LEWAY_LANDSCAPE_EYES 1
+#define LEWAY_LANDSCAPE_EYES 0
 #endif
 
 #include "display/lcd_display.h"
@@ -17,12 +17,13 @@
  * LewayK10Display — Interface LVGL 100% personalizada LeWay OS para UNIHIKER K10
  *
  * Modos selecionáveis em compilação (LEWAY_LANDSCAPE_EYES):
- * - 1 (Horizontal 320x240 — Olhos Vivos): Tela limpa absoluta (sem topo, Wi-Fi, relógio ou texto),
- *   com dois olhos grandes, meigos e expressivos (duplo brilho especular com paralaxe, pálpebras
- *   superiores/inferiores para sorriso curvo, bochechas rosadas de afeto, olhar espontâneo pros lados,
- *   despertar animado com pulinho, sono progressivo em silêncio e cara emburrada em erro).
- * - 0 (Vertical 240x320 — Clássico): Paleta Freijó (#2B1E16), topo "LeWay OS", Nome da Presença,
- *   Aura orgânica de 3 anéis e legenda compacta fiel ao estado (FALANDO / OUVINDO / EM ESPERA).
+ * - 0 (Vertical Clean 240x320): Paleta Freijó (#2B1E16), topo minimalista "LeWay OS",
+ *   Nome da Presença, Aura orgânica de 3 anéis com olhos vivos e UMA única palavra
+ *   criativa de estado abaixo (OUVINDO, PENSANDO, REFLETINDO, QUESTIONANDO, FALANDO,
+ *   REPOUSANDO...), sem nenhuma legenda ou texto extra na tela.
+ * - 1 (Horizontal 320x240 — Olhos Vivos): Tela limpa absoluta (sem topo, Wi-Fi ou texto),
+ *   com dois olhos grandes, meigos e expressivos (duplo brilho especular com paralaxe,
+ *   pálpebras curvas, bochechas rosadas, olhar espontâneo e sono progressivo).
  */
 class LewayK10Display : public SpiLcdDisplay {
 public:
@@ -58,11 +59,15 @@ private:
         Loving,
         Sleepy,
         Grumpy,
+        Observing,
+        Measuring,
     };
 
     enum class VoiceState {
         Idle,
+        Connecting,
         Listening,
+        Thinking,
         Speaking,
     };
 
@@ -112,10 +117,8 @@ private:
     lv_obj_t* cheek_left_ = nullptr;
     lv_obj_t* cheek_right_ = nullptr;
 
-    // Card de legenda compacta na base (modo vertical)
-    lv_obj_t* subtitle_card_ = nullptr;
-    lv_obj_t* subtitle_role_label_ = nullptr;
-    lv_obj_t* subtitle_text_label_ = nullptr;
+    // Palavra única e viva de estado na base (sem legenda)
+    lv_obj_t* state_word_label_ = nullptr;
 
     lv_timer_t* anim_timer_ = nullptr;
 
@@ -125,18 +128,21 @@ private:
     VoiceState voice_state_ = VoiceState::Idle;
     uint32_t anim_tick_ = 0;
     uint32_t idle_ticks_ = 0;
+    uint32_t state_turn_seq_ = 0;
     uint32_t next_blink_tick_ = 26;
     uint32_t next_gaze_tick_ = 18;
     int blink_phase_ = 0;      // 0 = aberto, >0 = fechando/piscando (suporta piscada dupla!)
-    int wake_anim_ticks_ = 0;  // pulinho feliz ao despertar ("Oi Aya" / botão)
+    int wake_anim_ticks_ = 0;  // pulinho feliz ao despertar (voz / botão)
     int error_shake_ticks_ = 0;
     int gaze_x_ = 0;
     int gaze_y_ = 0;
     int target_gaze_x_ = 0;
     int target_gaze_y_ = 0;
-    int last_outer_d_ = 128;
-    int last_mid_d_ = 100;
-    int last_core_d_ = 74;
+    int last_outer_d_ = 138;
+    int last_mid_d_ = 108;
+    int last_core_d_ = 80;
+    std::string last_speech_cue_;
+    std::string active_state_word_;
     EyeFrameCache eye_cache_;
 
     RgbColorCallback rgb_cb_;
@@ -145,6 +151,8 @@ private:
     static void AnimTimerCb(lv_timer_t* timer);
     void TickAnimation();
     void ApplyPresenceTheme(const std::string& presence_id, bool update_leds);
+    void UpdateStateWordLabel(bool force = false);
+    const char* PickSingleStateWord() const;
     void RenderLivingEyes(bool force = false);
     void ApplyPortraitMoodGeometry(bool blinking);
     void UpdateAuraSizes(int outer_d, int mid_d, int core_d);

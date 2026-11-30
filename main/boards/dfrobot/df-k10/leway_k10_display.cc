@@ -30,22 +30,6 @@ constexpr uint32_t kCardDarkHex = 0x211610;
 constexpr uint32_t kTextCreamHex = 0xF5EFE6;
 constexpr uint32_t kTextMutedHex = 0xD4C6B4;
 constexpr uint32_t kEyeDarkHex = 0x1D130D;
-
-// Trunca string UTF-8 pelo final sem nunca cortar um caractere acentuado ao meio
-std::string TrimSubtitleUtf8(const std::string& input, size_t max_bytes) {
-    if (input.size() <= max_bytes) {
-        return input;
-    }
-    size_t start = input.size() - max_bytes;
-    while (start < input.size() && (static_cast<unsigned char>(input[start]) & 0xC0) == 0x80) {
-        ++start;
-    }
-    size_t space_pos = input.find(' ', start);
-    if (space_pos != std::string::npos && space_pos - start < 18 && space_pos + 1 < input.size()) {
-        start = space_pos + 1;
-    }
-    return "..." + input.substr(start);
-}
 #endif
 }  // namespace
 
@@ -108,7 +92,6 @@ void LewayK10Display::SetupUI() {
     lv_obj_set_style_pad_all(leway_root_, 0, 0);
     lv_obj_set_scrollbar_mode(leway_root_, LV_SCROLLBAR_MODE_OFF);
 
-    // Labels da classe base mantidos ocultos e 100% transparentes (zero risco de crash)
     auto make_hidden_label = [this, icon_font]() -> lv_obj_t* {
         lv_obj_t* lbl = lv_label_create(leway_root_);
         lv_label_set_text(lbl, "");
@@ -126,7 +109,6 @@ void LewayK10Display::SetupUI() {
     notification_label_ = make_hidden_label();
     chat_message_label_ = make_hidden_label();
 
-    // Bochechas rosadas sutis (aparecem em carinho, sorriso, riso e despertar!)
     auto make_cheek = [this](int x_offset) -> lv_obj_t* {
         lv_obj_t* c = lv_obj_create(leway_root_);
         lv_obj_set_size(c, 34, 15);
@@ -143,7 +125,6 @@ void LewayK10Display::SetupUI() {
     cheek_left_ = make_cheek(-104);
     cheek_right_ = make_cheek(104);
 
-    // Helper para criar cada olho grande + duplo brilho especular + pálpebras superior e inferior
     auto make_living_eye = [this](int x_offset, lv_obj_t*& glint_main, lv_obj_t*& glint_sub,
                                   lv_obj_t*& lid_top, lv_obj_t*& lid_bot) -> lv_obj_t* {
         lv_obj_t* eye = lv_obj_create(leway_root_);
@@ -157,7 +138,6 @@ void LewayK10Display::SetupUI() {
         lv_obj_set_scrollbar_mode(eye, LV_SCROLLBAR_MODE_OFF);
         lv_obj_align(eye, LV_ALIGN_CENTER, x_offset, -4);
 
-        // Brilho principal meigo (dá vida e doçura imediata aos olhos!)
         glint_main = lv_obj_create(eye);
         lv_obj_set_size(glint_main, 22, 22);
         lv_obj_set_style_radius(glint_main, LV_RADIUS_CIRCLE, 0);
@@ -167,7 +147,6 @@ void LewayK10Display::SetupUI() {
         lv_obj_set_scrollbar_mode(glint_main, LV_SCROLLBAR_MODE_OFF);
         lv_obj_align(glint_main, LV_ALIGN_TOP_RIGHT, -16, 16);
 
-        // Micro brilho secundário (efeito Pixar/olho vivo)
         glint_sub = lv_obj_create(eye);
         lv_obj_set_size(glint_sub, 10, 10);
         lv_obj_set_style_radius(glint_sub, LV_RADIUS_CIRCLE, 0);
@@ -177,7 +156,6 @@ void LewayK10Display::SetupUI() {
         lv_obj_set_scrollbar_mode(glint_sub, LV_SCROLLBAR_MODE_OFF);
         lv_obj_align(glint_sub, LV_ALIGN_BOTTOM_LEFT, 18, -20);
 
-        // Pálpebra superior (cor do fundo: cria olhar sonolento, pensativo, terno ou emburrado)
         lid_top = lv_obj_create(eye);
         lv_obj_set_size(lid_top, 112, 0);
         lv_obj_set_style_radius(lid_top, 18, 0);
@@ -188,7 +166,6 @@ void LewayK10Display::SetupUI() {
         lv_obj_align(lid_top, LV_ALIGN_TOP_MID, 0, -10);
         lv_obj_add_flag(lid_top, LV_OBJ_FLAG_HIDDEN);
 
-        // Pálpebra inferior arredondada (sobe de baixo formando sorriso curvo "^ ^" super meigo!)
         lid_bot = lv_obj_create(eye);
         lv_obj_set_size(lid_bot, 116, 0);
         lv_obj_set_style_radius(lid_bot, LV_RADIUS_CIRCLE, 0);
@@ -208,15 +185,14 @@ void LewayK10Display::SetupUI() {
                                  lid_bot_right_);
 
     ApplyPresenceTheme("samantha", false);
-    // Começa com um despertar fofo e caloroso
     wake_anim_ticks_ = 8;
     RenderLivingEyes(true);
 
-    // Timer suave (~8 FPS = 120ms): só redesenha no SPI quando há mudança real (zero risco Watchdog)
     anim_timer_ = lv_timer_create(AnimTimerCb, 120, this);
 #else
     // =========================================================================
-    // MODO VERTICAL CLÁSSICO (240x320) — LeWay OS + Nome + Aura + Card Compacto
+    // MODO VERTICAL CLEAN (240x320) — LeWay OS + Nome + Aura + 1 Palavra Viva
+    // Zero legenda, zero caixa de texto, zero frase de instrução na tela!
     // =========================================================================
     lv_obj_set_style_bg_color(screen, lv_color_hex(kBgFreijoHex), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
@@ -235,6 +211,16 @@ void LewayK10Display::SetupUI() {
     lv_obj_set_style_pad_all(leway_root_, 0, 0);
     lv_obj_set_scrollbar_mode(leway_root_, LV_SCROLLBAR_MODE_OFF);
 
+    auto make_hidden_label = [this, icon_font]() -> lv_obj_t* {
+        lv_obj_t* lbl = lv_label_create(leway_root_);
+        lv_label_set_text(lbl, "");
+        lv_obj_set_style_text_font(lbl, icon_font, 0);
+        lv_obj_set_style_opa(lbl, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_text_opa(lbl, LV_OPA_TRANSP, 0);
+        lv_obj_add_flag(lbl, LV_OBJ_FLAG_HIDDEN);
+        return lbl;
+    };
+
     top_bar_ = lv_obj_create(leway_root_);
     lv_obj_set_size(top_bar_, LV_HOR_RES, 26);
     lv_obj_align(top_bar_, LV_ALIGN_TOP_MID, 0, 0);
@@ -242,7 +228,7 @@ void LewayK10Display::SetupUI() {
     lv_obj_set_style_bg_opa(top_bar_, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(top_bar_, 0, 0);
     lv_obj_set_style_radius(top_bar_, 0, 0);
-    lv_obj_set_style_pad_hor(top_bar_, 10, 0);
+    lv_obj_set_style_pad_hor(top_bar_, 12, 0);
     lv_obj_set_style_pad_ver(top_bar_, 0, 0);
     lv_obj_set_scrollbar_mode(top_bar_, LV_SCROLLBAR_MODE_OFF);
 
@@ -252,10 +238,8 @@ void LewayK10Display::SetupUI() {
     lv_obj_set_style_text_letter_space(header_brand_label_, 0, 0);
     lv_obj_align(header_brand_label_, LV_ALIGN_LEFT_MID, 0, 0);
 
-    status_label_ = lv_label_create(top_bar_);
-    lv_label_set_text(status_label_, "Em espera");
-    lv_obj_set_style_text_color(status_label_, lv_color_hex(kTextMutedHex), 0);
-    lv_obj_align(status_label_, LV_ALIGN_CENTER, 16, 0);
+    // Status duplicado na barra superior fica oculto para manter o visual limpo
+    status_label_ = make_hidden_label();
 
     network_label_ = lv_label_create(top_bar_);
     lv_label_set_text(network_label_, "");
@@ -265,7 +249,7 @@ void LewayK10Display::SetupUI() {
 
     notification_label_ = lv_label_create(leway_root_);
     lv_label_set_text(notification_label_, "");
-    lv_obj_set_width(notification_label_, LV_HOR_RES - 24);
+    lv_obj_set_width(notification_label_, LV_HOR_RES - 28);
     lv_obj_set_style_text_align(notification_label_, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_bg_color(notification_label_, lv_color_hex(kCardDarkHex), 0);
     lv_obj_set_style_bg_opa(notification_label_, LV_OPA_COVER, 0);
@@ -273,27 +257,22 @@ void LewayK10Display::SetupUI() {
     lv_obj_set_style_pad_hor(notification_label_, 8, 0);
     lv_obj_set_style_pad_ver(notification_label_, 4, 0);
     lv_obj_set_style_radius(notification_label_, 8, 0);
-    lv_obj_align(notification_label_, LV_ALIGN_TOP_MID, 0, 30);
+    lv_obj_align(notification_label_, LV_ALIGN_TOP_MID, 0, 32);
     lv_obj_add_flag(notification_label_, LV_OBJ_FLAG_HIDDEN);
 
-    mute_label_ = lv_label_create(top_bar_);
-    lv_label_set_text(mute_label_, "");
-    lv_obj_set_style_text_font(mute_label_, icon_font, 0);
-    lv_obj_add_flag(mute_label_, LV_OBJ_FLAG_HIDDEN);
-
-    battery_label_ = lv_label_create(top_bar_);
-    lv_label_set_text(battery_label_, "");
-    lv_obj_set_style_text_font(battery_label_, icon_font, 0);
-    lv_obj_add_flag(battery_label_, LV_OBJ_FLAG_HIDDEN);
+    mute_label_ = make_hidden_label();
+    battery_label_ = make_hidden_label();
+    chat_message_label_ = make_hidden_label();
 
     presence_name_label_ = lv_label_create(leway_root_);
     lv_label_set_text(presence_name_label_, "Samantha");
     lv_obj_set_style_text_color(presence_name_label_, lv_color_hex(kTextCreamHex), 0);
-    lv_obj_align(presence_name_label_, LV_ALIGN_TOP_MID, 0, 38);
+    lv_obj_align(presence_name_label_, LV_ALIGN_TOP_MID, 0, 44);
 
+    // Aura maior e centralizada no palco (aproveita todo o espaço liberado sem caixa de legenda)
     aura_stage_ = lv_obj_create(leway_root_);
-    lv_obj_set_size(aura_stage_, 152, 152);
-    lv_obj_align(aura_stage_, LV_ALIGN_TOP_MID, 0, 74);
+    lv_obj_set_size(aura_stage_, 172, 172);
+    lv_obj_align(aura_stage_, LV_ALIGN_CENTER, 0, 0);
     lv_obj_set_style_bg_color(aura_stage_, lv_color_hex(kBgFreijoHex), 0);
     lv_obj_set_style_bg_opa(aura_stage_, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(aura_stage_, 0, 0);
@@ -327,50 +306,117 @@ void LewayK10Display::SetupUI() {
     lv_obj_set_scrollbar_mode(aura_core_, LV_SCROLLBAR_MODE_OFF);
 
     eye_left_ = lv_obj_create(aura_core_);
-    lv_obj_set_size(eye_left_, 12, 16);
+    lv_obj_set_size(eye_left_, 13, 17);
     lv_obj_set_style_radius(eye_left_, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(eye_left_, lv_color_hex(kEyeDarkHex), 0);
     lv_obj_set_style_bg_opa(eye_left_, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(eye_left_, 0, 0);
-    lv_obj_align(eye_left_, LV_ALIGN_CENTER, -13, -2);
+    lv_obj_align(eye_left_, LV_ALIGN_CENTER, -14, -2);
 
     eye_right_ = lv_obj_create(aura_core_);
-    lv_obj_set_size(eye_right_, 12, 16);
+    lv_obj_set_size(eye_right_, 13, 17);
     lv_obj_set_style_radius(eye_right_, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(eye_right_, lv_color_hex(kEyeDarkHex), 0);
     lv_obj_set_style_bg_opa(eye_right_, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(eye_right_, 0, 0);
-    lv_obj_align(eye_right_, LV_ALIGN_CENTER, 13, -2);
+    lv_obj_align(eye_right_, LV_ALIGN_CENTER, 14, -2);
 
-    subtitle_card_ = lv_obj_create(leway_root_);
-    lv_obj_set_size(subtitle_card_, LV_HOR_RES - 20, 62);
-    lv_obj_align(subtitle_card_, LV_ALIGN_BOTTOM_MID, 0, -10);
-    lv_obj_set_style_bg_color(subtitle_card_, lv_color_hex(kCardDarkHex), 0);
-    lv_obj_set_style_bg_opa(subtitle_card_, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(subtitle_card_, 11, 0);
-    lv_obj_set_style_border_width(subtitle_card_, 1, 0);
-    lv_obj_set_style_border_color(subtitle_card_, lv_color_hex(accent_hex_), 0);
-    lv_obj_set_style_border_opa(subtitle_card_, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_hor(subtitle_card_, 10, 0);
-    lv_obj_set_style_pad_ver(subtitle_card_, 5, 0);
-    lv_obj_set_scrollbar_mode(subtitle_card_, LV_SCROLLBAR_MODE_OFF);
-
-    subtitle_role_label_ = lv_label_create(subtitle_card_);
-    lv_label_set_text(subtitle_role_label_, "EM ESPERA");
-    lv_obj_set_style_text_color(subtitle_role_label_, lv_color_hex(kTextMutedHex), 0);
-    lv_obj_align(subtitle_role_label_, LV_ALIGN_TOP_LEFT, 0, 0);
-
-    subtitle_text_label_ = lv_label_create(subtitle_card_);
-    chat_message_label_ = subtitle_text_label_;
-    lv_obj_set_width(subtitle_text_label_, LV_HOR_RES - 42);
-    lv_label_set_long_mode(subtitle_text_label_, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_align(subtitle_text_label_, LV_TEXT_ALIGN_LEFT, 0);
-    lv_obj_set_style_text_color(subtitle_text_label_, lv_color_hex(kTextCreamHex), 0);
-    lv_label_set_text(subtitle_text_label_, "Diga Oi Aya ou aperte A.");
-    lv_obj_align(subtitle_text_label_, LV_ALIGN_TOP_LEFT, 0, 17);
+    // Palavra única centralizada na base (sem card, sem legenda, sempre 1 palavra)
+    state_word_label_ = lv_label_create(leway_root_);
+    lv_obj_set_width(state_word_label_, LV_HOR_RES - 20);
+    lv_obj_set_style_text_align(state_word_label_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_letter_space(state_word_label_, 3, 0);
+    lv_obj_set_style_text_color(state_word_label_, lv_color_hex(kTextMutedHex), 0);
+    lv_label_set_text(state_word_label_, "REPOUSANDO");
+    lv_obj_align(state_word_label_, LV_ALIGN_BOTTOM_MID, 0, -28);
 
     ApplyPresenceTheme("samantha", false);
+    UpdateStateWordLabel(true);
     anim_timer_ = lv_timer_create(AnimTimerCb, 250, this);
+#endif
+}
+
+const char* LewayK10Display::PickSingleStateWord() const {
+    if (voice_state_ == VoiceState::Connecting) {
+        return "CONECTANDO";
+    }
+
+    if (voice_state_ == VoiceState::Speaking) {
+        if (last_speech_cue_.find('?') != std::string::npos) {
+            static constexpr const char* kQuestionWords[] = {"QUESTIONANDO", "INDAGANDO", "INVESTIGANDO"};
+            return kQuestionWords[state_turn_seq_ % 3];
+        }
+        if (last_speech_cue_.find("...") != std::string::npos || current_mood_ == VisualMood::Thinking) {
+            static constexpr const char* kReflectWords[] = {"REFLETINDO", "PONDERANDO"};
+            return kReflectWords[state_turn_seq_ % 2];
+        }
+        if (current_mood_ == VisualMood::Laughing) {
+            return "SORRINDO";
+        }
+        if (current_mood_ == VisualMood::Loving) {
+            return "ACOLHENDO";
+        }
+        static constexpr const char* kSpeakWords[] = {
+            "FALANDO", "CONVERSANDO", "CONTANDO", "PROSEANDO", "EXPLICANDO"
+        };
+        return kSpeakWords[state_turn_seq_ % 5];
+    }
+
+    if (current_mood_ == VisualMood::Observing && voice_state_ != VoiceState::Speaking) {
+        static constexpr const char* kObserveWords[] = {"OLHANDO", "OBSERVANDO"};
+        return kObserveWords[state_turn_seq_ % 2];
+    }
+
+    if (current_mood_ == VisualMood::Measuring && voice_state_ != VoiceState::Speaking) {
+        static constexpr const char* kMeasureWords[] = {"SENTINDO", "MEDINDO"};
+        return kMeasureWords[state_turn_seq_ % 2];
+    }
+
+    if (voice_state_ == VoiceState::Thinking) {
+        static constexpr const char* kThinkWords[] = {
+            "PENSANDO", "REFLETINDO", "ELABORANDO", "PONDERANDO"
+        };
+        return kThinkWords[state_turn_seq_ % 4];
+    }
+
+    if (voice_state_ == VoiceState::Listening) {
+        static constexpr const char* kListenWords[] = {
+            "OUVINDO", "ESCUTANDO", "ACOLHENDO", "ATENTO"
+        };
+        return kListenWords[state_turn_seq_ % 4];
+    }
+
+    if (current_mood_ == VisualMood::Grumpy) {
+        return "AGUARDANDO";
+    }
+    if (current_mood_ == VisualMood::Sleepy || idle_ticks_ > 180) {
+        static constexpr const char* kSleepWords[] = {"COCHILANDO", "SONHANDO"};
+        return kSleepWords[(anim_tick_ >> 5) % 2];
+    }
+
+    static constexpr const char* kIdleWords[] = {"REPOUSANDO", "PRESENTE", "SERENA"};
+    return kIdleWords[state_turn_seq_ % 3];
+}
+
+void LewayK10Display::UpdateStateWordLabel(bool force) {
+#if LEWAY_LANDSCAPE_EYES
+    (void)force;
+    return;
+#else
+    if (!state_word_label_) return;
+
+    const char* next_word = PickSingleStateWord();
+    if (force || active_state_word_ != next_word) {
+        active_state_word_ = next_word;
+        lv_label_set_text(state_word_label_, next_word);
+    }
+
+    uint32_t color_hex = kTextMutedHex;
+    if (voice_state_ == VoiceState::Speaking || voice_state_ == VoiceState::Listening ||
+        voice_state_ == VoiceState::Thinking) {
+        color_hex = accent_hex_;
+    }
+    lv_obj_set_style_text_color(state_word_label_, lv_color_hex(color_hex), 0);
 #endif
 }
 
@@ -394,22 +440,36 @@ void LewayK10Display::SetStatus(const char* status) {
         st.find("Falando") != std::string::npos) {
         voice_state_ = VoiceState::Speaking;
         idle_ticks_ = 0;
+        if (prev_state != VoiceState::Speaking) {
+            state_turn_seq_ += 1;
+        }
         if (current_mood_ == VisualMood::Sleepy || current_mood_ == VisualMood::Grumpy) {
             current_mood_ = VisualMood::Happy;
         }
     } else if (st.find("Listening") != std::string::npos || st.find("聆听") != std::string::npos ||
-               st.find("Ouvindo") != std::string::npos) {
+               st.find("Ouvindo") != std::string::npos || st.find("Escutando") != std::string::npos) {
         voice_state_ = VoiceState::Listening;
         idle_ticks_ = 0;
-        // Acordou de espera -> pulinho alegre + olhar curioso e brilhante!
-        if (prev_state == VoiceState::Idle) {
+        last_speech_cue_.clear();
+        if (prev_state != VoiceState::Listening) {
+            state_turn_seq_ += 1;
+        }
+        if (prev_state == VoiceState::Idle || prev_state == VoiceState::Connecting) {
             wake_anim_ticks_ = 10;
             current_mood_ = VisualMood::Happy;
             target_gaze_x_ = 0;
             target_gaze_y_ = -4;
         }
+    } else if (st.find("Connecting") != std::string::npos || st.find("连接") != std::string::npos ||
+               st.find("Conectando") != std::string::npos) {
+        voice_state_ = VoiceState::Connecting;
+        idle_ticks_ = 0;
     } else {
         voice_state_ = VoiceState::Idle;
+        last_speech_cue_.clear();
+        if (prev_state != VoiceState::Idle) {
+            state_turn_seq_ += 1;
+        }
         if (is_error) {
             current_mood_ = VisualMood::Grumpy;
             error_shake_ticks_ = 12;
@@ -424,38 +484,7 @@ void LewayK10Display::SetStatus(const char* status) {
     if (notification_label_ != nullptr) {
         lv_obj_add_flag(notification_label_, LV_OBJ_FLAG_HIDDEN);
     }
-    if (status_label_ != nullptr) {
-        lv_obj_remove_flag(status_label_, LV_OBJ_FLAG_HIDDEN);
-    }
-
-    if (voice_state_ == VoiceState::Speaking) {
-        if (status_label_) lv_label_set_text(status_label_, "Falando");
-        if (subtitle_role_label_) {
-            lv_label_set_text(subtitle_role_label_, "FALANDO");
-            lv_obj_set_style_text_color(subtitle_role_label_, lv_color_hex(accent_hex_), 0);
-        }
-    } else if (voice_state_ == VoiceState::Listening) {
-        if (status_label_) lv_label_set_text(status_label_, "Ouvindo...");
-        if (subtitle_role_label_) {
-            lv_label_set_text(subtitle_role_label_, "OUVINDO");
-            lv_obj_set_style_text_color(subtitle_role_label_, lv_color_hex(accent_hex_), 0);
-        }
-    } else if (st.find("Connecting") != std::string::npos || st.find("连接") != std::string::npos) {
-        if (status_label_) lv_label_set_text(status_label_, "Conectando...");
-        if (subtitle_role_label_) {
-            lv_label_set_text(subtitle_role_label_, "CONECTANDO");
-            lv_obj_set_style_text_color(subtitle_role_label_, lv_color_hex(kTextMutedHex), 0);
-        }
-    } else {
-        if (status_label_) lv_label_set_text(status_label_, "Em espera");
-        if (subtitle_role_label_) {
-            lv_label_set_text(subtitle_role_label_, "EM ESPERA");
-            lv_obj_set_style_text_color(subtitle_role_label_, lv_color_hex(kTextMutedHex), 0);
-        }
-        if (subtitle_text_label_) {
-            lv_label_set_text(subtitle_text_label_, "Diga Oi Aya ou aperte A.");
-        }
-    }
+    UpdateStateWordLabel(true);
 #endif
     last_status_update_time_ = std::chrono::system_clock::now();
 }
@@ -467,7 +496,7 @@ bool LewayK10Display::SetEmotion(const char* emotion) {
 
     std::string emo(emotion);
 
-    // Protocolo LeWay: "presence:<id>" troca paleta/cor dos olhos e LEDs RGB
+    // Protocolo LeWay: "presence:<id>" troca paleta/cor e LEDs RGB
     constexpr const char* kPresencePrefix = "presence:";
     if (emo.rfind(kPresencePrefix, 0) == 0) {
         ApplyPresenceTheme(emo.substr(std::strlen(kPresencePrefix)), true);
@@ -513,6 +542,10 @@ bool LewayK10Display::SetEmotion(const char* emotion) {
         current_mood_ = VisualMood::Thinking;
         target_gaze_x_ = 14;
         target_gaze_y_ = -8;
+        if (voice_state_ == VoiceState::Listening) {
+            voice_state_ = VoiceState::Thinking;
+            state_turn_seq_ += 1;
+        }
     } else if (emo == "surprised" || emo == "shocked") {
         current_mood_ = VisualMood::Surprised;
         target_gaze_x_ = 0;
@@ -525,6 +558,16 @@ bool LewayK10Display::SetEmotion(const char* emotion) {
         current_mood_ = VisualMood::Loving;
         target_gaze_x_ = 0;
         target_gaze_y_ = -2;
+    } else if (emo == "observing" || emo == "looking" || emo == "camera") {
+        current_mood_ = VisualMood::Observing;
+        target_gaze_x_ = 0;
+        target_gaze_y_ = -4;
+        state_turn_seq_ += 1;
+    } else if (emo == "measuring" || emo == "sensors") {
+        current_mood_ = VisualMood::Measuring;
+        target_gaze_x_ = -10;
+        target_gaze_y_ = -4;
+        state_turn_seq_ += 1;
     } else if (emo == "sleepy" || emo == "relaxed") {
         current_mood_ = VisualMood::Sleepy;
     } else if (emo == "angry" || emo == "grumpy" || emo == "error") {
@@ -538,6 +581,7 @@ bool LewayK10Display::SetEmotion(const char* emotion) {
     RenderLivingEyes(false);
 #else
     ApplyPortraitMoodGeometry(blink_phase_ > 0);
+    UpdateStateWordLabel(false);
 #endif
     return true;
 }
@@ -548,37 +592,24 @@ void LewayK10Display::SetChatMessage(const char* role, const char* content) {
     (void)content;
     return;
 #else
+    // Sem legendas na tela! Usamos apenas a intenção semântica para variar a palavra viva
     if (!setup_ui_called_ || content == nullptr) return;
     DisplayLockGuard lock(this);
     if (!lock) return;
 
-    std::string text(content);
     bool is_user = (role != nullptr && std::strcmp(role, "user") == 0);
-
-    if (subtitle_role_label_ != nullptr) {
-        if (is_user) {
-            lv_label_set_text(subtitle_role_label_, "VOCE");
-            lv_obj_set_style_text_color(subtitle_role_label_, lv_color_hex(kTextMutedHex), 0);
-        } else if (voice_state_ == VoiceState::Speaking) {
-            lv_label_set_text(subtitle_role_label_, "FALANDO");
-            lv_obj_set_style_text_color(subtitle_role_label_, lv_color_hex(accent_hex_), 0);
-        } else if (voice_state_ == VoiceState::Listening) {
-            lv_label_set_text(subtitle_role_label_, "OUVINDO");
-            lv_obj_set_style_text_color(subtitle_role_label_, lv_color_hex(accent_hex_), 0);
-        } else {
-            lv_label_set_text(subtitle_role_label_, "EM ESPERA");
-            lv_obj_set_style_text_color(subtitle_role_label_, lv_color_hex(kTextMutedHex), 0);
+    if (is_user) {
+        if (voice_state_ == VoiceState::Listening || voice_state_ == VoiceState::Idle) {
+            voice_state_ = VoiceState::Thinking;
+            state_turn_seq_ += 1;
+            ApplyPortraitMoodGeometry(blink_phase_ > 0);
+            UpdateStateWordLabel(true);
         }
+        return;
     }
 
-    if (subtitle_text_label_ != nullptr) {
-        if (text.empty()) {
-            lv_label_set_text(subtitle_text_label_, "Diga Oi Aya ou aperte A.");
-            return;
-        }
-        std::string trimmed = TrimSubtitleUtf8(text, 72);
-        lv_label_set_text(subtitle_text_label_, trimmed.c_str());
-    }
+    last_speech_cue_ = content;
+    UpdateStateWordLabel(false);
 #endif
 }
 
@@ -591,13 +622,8 @@ void LewayK10Display::ClearChatMessages() {
     if (!setup_ui_called_) return;
     DisplayLockGuard lock(this);
     if (!lock) return;
-    if (subtitle_role_label_ != nullptr) {
-        lv_label_set_text(subtitle_role_label_, "EM ESPERA");
-        lv_obj_set_style_text_color(subtitle_role_label_, lv_color_hex(kTextMutedHex), 0);
-    }
-    if (subtitle_text_label_ != nullptr) {
-        lv_label_set_text(subtitle_text_label_, "Diga Oi Aya ou aperte A.");
-    }
+    last_speech_cue_.clear();
+    UpdateStateWordLabel(false);
 #endif
 }
 
@@ -605,20 +631,6 @@ void LewayK10Display::SetPreviewImage(std::unique_ptr<LvglImage> /*image*/) {}
 
 void LewayK10Display::SetHideSubtitle(bool hide) {
     hide_subtitle_ = hide;
-#if LEWAY_LANDSCAPE_EYES
-    return;
-#else
-    if (!setup_ui_called_) return;
-    DisplayLockGuard lock(this);
-    if (!lock) return;
-    if (subtitle_card_ != nullptr) {
-        if (hide) {
-            lv_obj_add_flag(subtitle_card_, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            lv_obj_remove_flag(subtitle_card_, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
-#endif
 }
 
 void LewayK10Display::SetTheme(Theme* theme) {
@@ -644,8 +656,6 @@ void LewayK10Display::SetTheme(Theme* theme) {
     }
     if (icon_font != nullptr) {
         if (network_label_) lv_obj_set_style_text_font(network_label_, icon_font, 0);
-        if (mute_label_) lv_obj_set_style_text_font(mute_label_, icon_font, 0);
-        if (battery_label_) lv_obj_set_style_text_font(battery_label_, icon_font, 0);
     }
 }
 
@@ -662,6 +672,7 @@ void LewayK10Display::ApplyPresenceTheme(const std::string& presence_id, bool up
         {"lua", "Lua", 0x26214A, 0x5B4B9E, 0xB8A6FF, 44, 34, 78},
         {"bia_banca", "Bia da Banca", 0x1E354A, 0x2F668A, 0x5CB3E0, 22, 54, 72},
         {"bento_cangaco", "Seu Bento", 0x452A1B, 0x7A4728, 0xD48248, 66, 36, 14},
+        {"heitor", "Heitor", 0x3D1D20, 0x722D32, 0xD65C60, 68, 22, 24},
     };
 
     const PresenceTheme* selected = &kThemes[7];  // Samantha warm amber default
@@ -686,10 +697,7 @@ void LewayK10Display::ApplyPresenceTheme(const std::string& presence_id, bool up
     if (aura_outer_) lv_obj_set_style_bg_color(aura_outer_, outer_c, 0);
     if (aura_mid_) lv_obj_set_style_bg_color(aura_mid_, mid_c, 0);
     if (aura_core_) lv_obj_set_style_bg_color(aura_core_, core_c, 0);
-    if (subtitle_card_) lv_obj_set_style_border_color(subtitle_card_, core_c, 0);
-    if (subtitle_role_label_ && voice_state_ != VoiceState::Idle) {
-        lv_obj_set_style_text_color(subtitle_role_label_, core_c, 0);
-    }
+    UpdateStateWordLabel(false);
 #endif
 
     if (update_leds && rgb_cb_) {
@@ -703,7 +711,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
 #if LEWAY_LANDSCAPE_EYES
     if (!eye_left_ || !eye_right_) return;
 
-    // Sono progressivo em silêncio (120ms/tick: ~35s -> sonolento, ~90s -> dormindo fofo)
     VisualMood effective_mood = current_mood_;
     if (voice_state_ == VoiceState::Idle && wake_anim_ticks_ == 0 && error_shake_ticks_ == 0 &&
         current_mood_ != VisualMood::Grumpy) {
@@ -714,7 +721,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
         }
     }
 
-    // Deslocamentos orgânicos (pulinho de despertar, chacoalho de erro, pulso de fala)
     int bounce_y = 0;
     if (wake_anim_ticks_ > 0) {
         static constexpr int kWakeBounce[10] = {0, -4, -10, -14, -10, -4, -8, -4, 0, 0};
@@ -735,7 +741,7 @@ void LewayK10Display::RenderLivingEyes(bool force) {
         static constexpr int kSpeakWave[8] = {0, 6, 12, 8, 2, 10, 6, 0};
         speak_h = kSpeakWave[anim_tick_ % 8];
         speak_y = -(speak_h / 3);
-    } else if (voice_state_ == VoiceState::Listening) {
+    } else if (voice_state_ == VoiceState::Listening || voice_state_ == VoiceState::Thinking) {
         static constexpr int kListenWave[6] = {0, 3, 6, 4, 2, 0};
         speak_h = kListenWave[(anim_tick_ >> 1) % 6];
     }
@@ -752,7 +758,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
     bool cheeks_vis = false;
 
     if (blinking_now) {
-        // Piscada macia e expressiva (arco fechado)
         lw = rw = 94;
         lh = rh = 10;
         lrad = rrad = 5;
@@ -761,7 +766,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
         cheeks_vis = (effective_mood == VisualMood::Loving ||
                       effective_mood == VisualMood::Laughing || wake_anim_ticks_ > 0);
     } else if (wake_anim_ticks_ > 2) {
-        // Despertar radiante com olhos sorridentes e bochechas rosadas!
         lw = rw = 90;
         lh = rh = 96;
         lrad = rrad = 38;
@@ -772,7 +776,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
     } else {
         switch (effective_mood) {
             case VisualMood::Loving:
-                // Olhos super meigos sorrindo em arco + bochechas rosadas + brilho grande!
                 lw = rw = 92;
                 lh = rh = 96 + (speak_h / 2);
                 lrad = rrad = 40;
@@ -782,7 +785,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
                 cheeks_vis = true;
                 break;
             case VisualMood::Laughing:
-                // Sorriso aberto contagiante ("^ ^")
                 lw = rw = 94;
                 lh = rh = 92 + (speak_h / 2);
                 lrad = rrad = 42;
@@ -792,7 +794,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
                 cheeks_vis = true;
                 break;
             case VisualMood::Happy:
-                // Meigo, luminoso e acolhedor (leve curva de sorriso embaixo)
                 lw = rw = 88;
                 lh = rh = 98 + speak_h;
                 lrad = rrad = 36;
@@ -801,23 +802,22 @@ void LewayK10Display::RenderLivingEyes(bool force) {
                 glint_big = 24;
                 cheeks_vis = (voice_state_ == VoiceState::Speaking);
                 break;
+            case VisualMood::Observing:
             case VisualMood::Surprised:
-                // Encantado / arregalado com brilho estelar
                 lw = rw = 92;
                 lh = rh = 118 + (speak_h / 2);
                 lrad = rrad = 42;
                 mood_y = -8;
                 glint_big = 28;
                 break;
+            case VisualMood::Measuring:
             case VisualMood::Thinking:
-                // Curioso assimétrico (um olho bem aberto, outro semicerrado olhando pro lado)
                 lw = 84; lh = 100 + (speak_h / 2); lrad = 34; l_top_h = 0;
                 rw = 84; rh = 92;                  rrad = 34; r_top_h = 36;
                 mood_y = -6;
                 glint_big = 20;
                 break;
             case VisualMood::Sad:
-                // Olhar terno e empático (pálpebra suave + levemente abaixado)
                 lw = rw = 82;
                 lh = rh = 86;
                 lrad = rrad = 32;
@@ -826,7 +826,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
                 glint_big = 18;
                 break;
             case VisualMood::Grumpy:
-                // Emburradinho fofo quando cai Wi-Fi ou dá erro
                 lw = rw = 88;
                 lh = rh = 82;
                 lrad = rrad = 26;
@@ -835,7 +834,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
                 glint_big = 16;
                 break;
             case VisualMood::Sleepy:
-                // Cochilando tranquilo (respiração bem lenta)
                 lw = rw = 90;
                 lh = rh = (idle_ticks_ > 900) ? 26 : 54;
                 lrad = rrad = (idle_ticks_ > 900) ? 13 : 26;
@@ -846,7 +844,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
                 break;
             case VisualMood::Neutral:
             default:
-                // Calmo e presente (leve sonolência se parado > 35s)
                 lw = rw = 86;
                 lh = rh = 100 + speak_h;
                 lrad = rrad = 34;
@@ -862,7 +859,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
     int ly = mood_y + gaze_y_ + bounce_y + speak_y;
     int ry = mood_y + gaze_y_ + bounce_y + speak_y;
 
-    // Aplica no LVGL apenas o que mudou (zero sobrecarga no barramento SPI!)
     if (force || lw != eye_cache_.lw || lh != eye_cache_.lh) {
         lv_obj_set_size(eye_left_, lw, lh);
         eye_cache_.lw = lw;
@@ -892,7 +888,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
         eye_cache_.ry = ry;
     }
 
-    // Pálpebras superiores
     auto apply_top_lid = [](lv_obj_t* lid, int h, int& cached_h, bool f) {
         if (!lid || (!f && h == cached_h)) return;
         cached_h = h;
@@ -907,7 +902,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
     apply_top_lid(lid_top_left_, l_top_h, eye_cache_.l_top_h, force);
     apply_top_lid(lid_top_right_, r_top_h, eye_cache_.r_top_h, force);
 
-    // Pálpebras inferiores curvas (sorriso meigo "^ ^")
     auto apply_bot_lid = [](lv_obj_t* lid, int h, int& cached_h, bool f) {
         if (!lid || (!f && h == cached_h)) return;
         cached_h = h;
@@ -922,7 +916,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
     apply_bot_lid(lid_bot_left_, l_bot_h, eye_cache_.l_bot_h, force);
     apply_bot_lid(lid_bot_right_, r_bot_h, eye_cache_.r_bot_h, force);
 
-    // Brilhos especulares com paralaxe de olhar
     if (force || glint_vis != eye_cache_.glint_vis) {
         eye_cache_.glint_vis = glint_vis;
         lv_obj_t* glints[4] = {eye_left_glint_main_, eye_left_glint_sub_,
@@ -952,7 +945,6 @@ void LewayK10Display::RenderLivingEyes(bool force) {
         if (eye_right_glint_sub_) lv_obj_align(eye_right_glint_sub_, LV_ALIGN_BOTTOM_LEFT, 18 + gx, -20 + gy);
     }
 
-    // Bochechas rosadas de afeto
     if (force || cheeks_vis != eye_cache_.cheeks_vis) {
         eye_cache_.cheeks_vis = cheeks_vis;
         if (cheek_left_) {
@@ -973,53 +965,58 @@ void LewayK10Display::ApplyPortraitMoodGeometry(bool blinking) {
     if (!eye_left_ || !eye_right_) return;
 
     if (blinking) {
-        lv_obj_set_size(eye_left_, 14, 3);
-        lv_obj_set_size(eye_right_, 14, 3);
-        lv_obj_align(eye_left_, LV_ALIGN_CENTER, -13, 0);
-        lv_obj_align(eye_right_, LV_ALIGN_CENTER, 13, 0);
+        lv_obj_set_size(eye_left_, 15, 3);
+        lv_obj_set_size(eye_right_, 15, 3);
+        lv_obj_align(eye_left_, LV_ALIGN_CENTER, -14, 0);
+        lv_obj_align(eye_right_, LV_ALIGN_CENTER, 14, 0);
         return;
     }
 
-    switch (current_mood_) {
+    VisualMood effective_mood =
+        (voice_state_ == VoiceState::Thinking) ? VisualMood::Thinking : current_mood_;
+
+    switch (effective_mood) {
         case VisualMood::Laughing:
         case VisualMood::Happy:
-            lv_obj_set_size(eye_left_, 14, 13);
-            lv_obj_set_size(eye_right_, 14, 13);
-            lv_obj_align(eye_left_, LV_ALIGN_CENTER, -13, -3);
-            lv_obj_align(eye_right_, LV_ALIGN_CENTER, 13, -3);
+            lv_obj_set_size(eye_left_, 15, 14);
+            lv_obj_set_size(eye_right_, 15, 14);
+            lv_obj_align(eye_left_, LV_ALIGN_CENTER, -14, -3);
+            lv_obj_align(eye_right_, LV_ALIGN_CENTER, 14, -3);
             break;
+        case VisualMood::Observing:
         case VisualMood::Surprised:
-            lv_obj_set_size(eye_left_, 14, 20);
-            lv_obj_set_size(eye_right_, 14, 20);
-            lv_obj_align(eye_left_, LV_ALIGN_CENTER, -13, -2);
-            lv_obj_align(eye_right_, LV_ALIGN_CENTER, 13, -2);
+            lv_obj_set_size(eye_left_, 15, 21);
+            lv_obj_set_size(eye_right_, 15, 21);
+            lv_obj_align(eye_left_, LV_ALIGN_CENTER, -14, -2);
+            lv_obj_align(eye_right_, LV_ALIGN_CENTER, 14, -2);
             break;
+        case VisualMood::Measuring:
         case VisualMood::Thinking:
-            lv_obj_set_size(eye_left_, 12, 15);
-            lv_obj_set_size(eye_right_, 12, 10);
+            lv_obj_set_size(eye_left_, 13, 16);
+            lv_obj_set_size(eye_right_, 13, 10);
             lv_obj_align(eye_left_, LV_ALIGN_CENTER, -10, -4);
-            lv_obj_align(eye_right_, LV_ALIGN_CENTER, 16, -3);
+            lv_obj_align(eye_right_, LV_ALIGN_CENTER, 17, -3);
             break;
         case VisualMood::Sad:
-            lv_obj_set_size(eye_left_, 12, 9);
-            lv_obj_set_size(eye_right_, 12, 9);
-            lv_obj_align(eye_left_, LV_ALIGN_CENTER, -13, 4);
-            lv_obj_align(eye_right_, LV_ALIGN_CENTER, 13, 4);
+            lv_obj_set_size(eye_left_, 13, 10);
+            lv_obj_set_size(eye_right_, 13, 10);
+            lv_obj_align(eye_left_, LV_ALIGN_CENTER, -14, 4);
+            lv_obj_align(eye_right_, LV_ALIGN_CENTER, 14, 4);
             break;
         case VisualMood::Sleepy:
         case VisualMood::Grumpy:
-            lv_obj_set_size(eye_left_, 14, 5);
-            lv_obj_set_size(eye_right_, 14, 5);
-            lv_obj_align(eye_left_, LV_ALIGN_CENTER, -13, 2);
-            lv_obj_align(eye_right_, LV_ALIGN_CENTER, 13, 2);
+            lv_obj_set_size(eye_left_, 15, 5);
+            lv_obj_set_size(eye_right_, 15, 5);
+            lv_obj_align(eye_left_, LV_ALIGN_CENTER, -14, 2);
+            lv_obj_align(eye_right_, LV_ALIGN_CENTER, 14, 2);
             break;
         case VisualMood::Loving:
         case VisualMood::Neutral:
         default:
-            lv_obj_set_size(eye_left_, 12, 16);
-            lv_obj_set_size(eye_right_, 12, 16);
-            lv_obj_align(eye_left_, LV_ALIGN_CENTER, -13, -2);
-            lv_obj_align(eye_right_, LV_ALIGN_CENTER, 13, -2);
+            lv_obj_set_size(eye_left_, 13, 17);
+            lv_obj_set_size(eye_right_, 13, 17);
+            lv_obj_align(eye_left_, LV_ALIGN_CENTER, -14, -2);
+            lv_obj_align(eye_right_, LV_ALIGN_CENTER, 14, -2);
             break;
     }
 }
@@ -1062,13 +1059,11 @@ void LewayK10Display::TickAnimation() {
     if (wake_anim_ticks_ > 0) wake_anim_ticks_ -= 1;
     if (error_shake_ticks_ > 0) error_shake_ticks_ -= 1;
 
-    // 1. Piscar orgânico (simples ou piscada dupla carinhosa a cada ~3 a 5.5 segundos)
     if (blink_phase_ > 0) {
         if (blink_phase_ == 1) {
-            // 1 em cada 4 piscadas vira piscada dupla super fofa!
             blink_phase_ = ((anim_tick_ % 4) == 0 && idle_ticks_ < 300) ? 2 : 0;
         } else if (blink_phase_ == 2) {
-            blink_phase_ = 3;  // segunda piscada rápida
+            blink_phase_ = 3;
         } else {
             blink_phase_ = 0;
         }
@@ -1077,25 +1072,22 @@ void LewayK10Display::TickAnimation() {
         next_blink_tick_ = anim_tick_ + 24 + (anim_tick_ % 22);
     }
 
-    // 2. Olhar vivo pros lados (saccades espontâneas em Espera e Escuta!)
     if (anim_tick_ >= next_gaze_tick_) {
         static constexpr int kIdleGazeX[8] = {0, -16, 0, 18, -12, 14, 0, 0};
         static constexpr int kIdleGazeY[8] = {0, -4, -6, -3, 6, 4, 0, -2};
         static constexpr int kListenGazeX[6] = {0, -10, 10, 0, -6, 6};
         static constexpr int kListenGazeY[6] = {-4, -6, -6, -2, -4, -4};
 
-        if (voice_state_ == VoiceState::Listening) {
+        if (voice_state_ == VoiceState::Listening || voice_state_ == VoiceState::Thinking) {
             uint32_t idx = (anim_tick_ / 7) % 6;
             target_gaze_x_ = kListenGazeX[idx];
             target_gaze_y_ = kListenGazeY[idx];
             next_gaze_tick_ = anim_tick_ + 12 + (anim_tick_ % 10);
         } else if (voice_state_ == VoiceState::Speaking) {
-            // Falando: olha direto pra você com micro-variação calorosa
             target_gaze_x_ = ((anim_tick_ % 3) == 0) ? 4 : (((anim_tick_ % 3) == 1) ? -4 : 0);
             target_gaze_y_ = -3;
             next_gaze_tick_ = anim_tick_ + 16;
         } else if (idle_ticks_ > 750) {
-            // Dormindo: centraliza suave
             target_gaze_x_ = 0;
             target_gaze_y_ = 4;
             next_gaze_tick_ = anim_tick_ + 40;
@@ -1107,12 +1099,17 @@ void LewayK10Display::TickAnimation() {
         }
     }
 
-    // Interpola olhar suavemente (inteiro puro)
     gaze_x_ = StepToward(gaze_x_, target_gaze_x_, 6);
     gaze_y_ = StepToward(gaze_y_, target_gaze_y_, 4);
 
     RenderLivingEyes(false);
 #else
+    if (voice_state_ == VoiceState::Idle) {
+        if (idle_ticks_ < 10000) idle_ticks_ += 1;
+    } else {
+        idle_ticks_ = 0;
+    }
+
     if (blink_phase_ == 0 && anim_tick_ >= next_blink_tick_) {
         blink_phase_ = 1;
         ApplyPortraitMoodGeometry(true);
@@ -1123,19 +1120,27 @@ void LewayK10Display::TickAnimation() {
         ApplyPortraitMoodGeometry(false);
     }
 
-    static constexpr int kSpeakWave[6] = {0, 8, 16, 10, 4, 12};
-    static constexpr int kListenWave[4] = {0, 6, 10, 6};
+    static constexpr int kSpeakWave[6] = {0, 10, 18, 12, 4, 14};
+    static constexpr int kListenWave[4] = {0, 6, 12, 6};
+    static constexpr int kThinkWave[4] = {2, 8, 2, 10};
 
     if (voice_state_ == VoiceState::Speaking) {
         int delta = kSpeakWave[anim_tick_ % 6];
-        UpdateAuraSizes(128 + delta, 100 + (delta / 2), 74 + (delta / 4));
+        UpdateAuraSizes(138 + delta, 108 + (delta / 2), 80 + (delta / 4));
+    } else if (voice_state_ == VoiceState::Thinking) {
+        int delta = kThinkWave[(anim_tick_ >> 1) % 4];
+        UpdateAuraSizes(138 + delta, 108 + delta, 80);
     } else if (voice_state_ == VoiceState::Listening) {
         if ((anim_tick_ & 1U) == 0) {
             int delta = kListenWave[(anim_tick_ >> 1) % 4];
-            UpdateAuraSizes(128 + delta, 100 + (delta / 2), 74);
+            UpdateAuraSizes(138 + delta, 108 + (delta / 2), 80);
         }
     } else {
-        UpdateAuraSizes(128, 100, 74);
+        UpdateAuraSizes(138, 108, 80);
+    }
+
+    if ((anim_tick_ % 12U) == 0) {
+        UpdateStateWordLabel(false);
     }
 #endif
 }
