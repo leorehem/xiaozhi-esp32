@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       display_layout:
-        description: 'Layout da tela: portrait (Vertical Clean: Aura + 1 palavra viva) ou landscape_eyes (Horizontal Só Olhos)'
+        description: 'Layout da tela: portrait (Vertical: LeWay + Nome + Retrato na Aura pulsante + Estado) ou landscape_eyes (Deitada BMO: olhos + boquinha)'
         required: false
         type: choice
         default: 'portrait'
@@ -52,17 +52,49 @@ jobs:
           python - <<'PY'
           import json
           import os
+          import shutil
+          import sys
           from pathlib import Path
 
+          board_dir = Path("main/boards/dfrobot/df-k10")
+          # Auto-correção caso o usuário tenha arrastado a pasta inteira "1-subir-na-pasta-df-k10"
+          # para dentro de main/boards/dfrobot/df-k10 no GitHub:
+          for nested_name in ("1-subir-na-pasta-df-k10", "df-k10", "leway-k10"):
+              nested = board_dir / nested_name
+              if nested.is_dir():
+                  for fname in ("leway_k10_display.h", "leway_k10_display.cc", "leway_k10_portraits.h", "df_k10_board.cc"):
+                      src = nested / fname
+                      if src.is_file():
+                          shutil.copy2(src, board_dir / fname)
+                          print(f"[LeWay K10] Auto-correção: movido {src} -> {board_dir / fname}")
+                  shutil.rmtree(nested, ignore_errors=True)
+
+          header_path = board_dir / "leway_k10_display.h"
+          display_cc_path = board_dir / "leway_k10_display.cc"
+          portraits_h_path = board_dir / "leway_k10_portraits.h"
+
+          if not header_path.is_file() or not display_cc_path.is_file():
+              print("[ERRO LeWay K10] Faltam leway_k10_display.h ou leway_k10_display.cc em main/boards/dfrobot/df-k10/!", file=sys.stderr)
+              sys.exit(1)
+
+          display_cc_txt = display_cc_path.read_text(encoding="utf-8")
+          header_txt = header_path.read_text(encoding="utf-8")
+          if "RenderBmoMouth" not in display_cc_txt or "3.5-portraits-xl" not in header_txt:
+              print("[ERRO LeWay K10] Os arquivos em main/boards/dfrobot/df-k10 ainda estão na versão antiga!", file=sys.stderr)
+              print("[ERRO LeWay K10] Suba os 4 arquivos novos do Kit v3.5 (incluindo leway_k10_portraits.h 136x136) na pasta main/boards/dfrobot/df-k10 e tente novamente.", file=sys.stderr)
+              sys.exit(1)
+
           layout = os.environ.get("LEWAY_LAYOUT", "portrait").strip() or "portrait"
-          header_path = Path("main/boards/dfrobot/df-k10/leway_k10_display.h")
-          if header_path.exists():
-              txt = header_path.read_text(encoding="utf-8")
-              flag = "1" if layout == "landscape_eyes" else "0"
-              txt = txt.replace("#define LEWAY_LANDSCAPE_EYES 0", f"#define LEWAY_LANDSCAPE_EYES {flag}")
-              txt = txt.replace("#define LEWAY_LANDSCAPE_EYES 1", f"#define LEWAY_LANDSCAPE_EYES {flag}")
-              header_path.write_text(txt, encoding="utf-8")
-              print(f"[LeWay K10] Layout da tela: {layout} (LEWAY_LANDSCAPE_EYES={flag})")
+          if layout != "landscape_eyes" and not portraits_h_path.is_file():
+              print("[ERRO LeWay K10] Falta o arquivo leway_k10_portraits.h em main/boards/dfrobot/df-k10/!", file=sys.stderr)
+              print("[ERRO LeWay K10] Baixe e suba tambem leway_k10_portraits.h na pasta main/boards/dfrobot/df-k10.", file=sys.stderr)
+              sys.exit(1)
+
+          flag = "1" if layout == "landscape_eyes" else "0"
+          header_txt = header_txt.replace("#define LEWAY_LANDSCAPE_EYES 0", f"#define LEWAY_LANDSCAPE_EYES {flag}")
+          header_txt = header_txt.replace("#define LEWAY_LANDSCAPE_EYES 1", f"#define LEWAY_LANDSCAPE_EYES {flag}")
+          header_path.write_text(header_txt, encoding="utf-8")
+          print(f"[LeWay K10] Layout da tela confirmado (v3.5-portraits-xl): {layout} (LEWAY_LANDSCAPE_EYES={flag})")
 
           cfg_path = Path("main/boards/dfrobot/df-k10/config.json")
           cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
@@ -150,6 +182,6 @@ jobs:
       - name: Publicar merged-binary.bin pronto para gravar via USB
         uses: actions/upload-artifact@v7
         with:
-          name: leway-unihiker-k10-firmware
+          name: leway-k10-v3.5-portraits-xl-firmware
           path: build/merged-binary.bin
           if-no-files-found: error
